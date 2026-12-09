@@ -1,23 +1,105 @@
-# Windows-Taskbar-Management-Script
-Manage Windows 11 Taskbar
+# Windows 11 Taskbar Manager
 
-Considering App Removal
+A lightweight PowerShell utility (GUI + CLI) for managing pinned Windows 11 taskbar apps using `LayoutModification.xml`. Supports both traditional desktop executables (`.exe`) and modern Microsoft Store / MSIX / UWP apps (via `Get-StartApps`), with portable JSON configuration and automatic backups.
 
-I'm now focusing on implementing the "remove apps" functionality. This involves managing the "Custom Apps" list, which is likely stored in JSON or memory. I'm distinguishing between removing custom entries and potentially hiding default apps, with removal mainly targeting the custom ones created by the user.
+## Features
 
-Implementing Removal Logic
+- **Desktop & Store/MSIX App Support**: Pin traditional `.exe` apps as well as modern Windows 11 Store/UWP apps (Windows Terminal, New Microsoft Teams, Calculator, Settings, etc.) using the built-in searchable **Add Store App...** picker.
+- **Visual Ordering & Persistent State**: Reorder pins with **Move Up / Move Down** and persist custom apps, order, and checked state in `saved_apps.json` (backwards-compatible with v3 configs).
+- **Replace or Append Mode**: Choose whether to replace all existing taskbar pins or append to the current taskbar.
+- **Automatic Backups & Restore**: Backs up existing `LayoutModification.xml` and the `HKCU\...\Explorer\Taskband` registry key before applying changes, with one-click restore in the GUI or via `-Restore`.
+- **Unattended CLI Mode**: Deploy a saved `saved_apps.json` layout silently via Intune, GPO, or logon scripts without launching the GUI.
+- **No Administrator Privileges Required**: Operates strictly on the current user's profile (`%LOCALAPPDATA%` and `HKCU:\`), avoiding wrong-profile issues in split-token admin environments.
 
-I've added the "Remove Item" button and the initial logic. The system now checks for selection and differentiates between custom and default apps. For customs, the corresponding entry is removed from $Global:CustomApps, the JSON file is updated, and the item is removed from the listbox. I'm focusing solely on removing custom apps, as planned. Dealing with default app removal would add complexity I want to avoid for the current iteration.
+## Requirements
 
-Developing Removal Workflow
+- Windows 11
+- Windows PowerShell 5.1 or PowerShell 7+
 
-I'm now writing the script, integrating the removal logic into the existing features. I'm focusing on adding the Remove-App logic and button, and updating Save-Config. The refined logic I've developed gets the selected index and app name. It then checks if the app is custom, and if so, removes it from the array, saves the config, and removes it from the listbox. If not, it displays a "Cannot remove built-in apps" message.
+## Usage
 
-Yes, we can add a "Remove App" button. This is useful if you add a custom app by mistake or no longer want it in your list.
+### Interactive GUI
 
-What is new in this version?
-Remove Button: A new button allows you to delete items you added via "Browse".
+Run the script with no arguments:
 
-Note: It only deletes Custom Apps (the ones saved in the JSON file). It prevents you from deleting the core "Built-in" apps (like Edge or Word) so the script remains usable.
+```powershell
+powershell.exe -ExecutionPolicy Bypass -File .\TaskbarManager_v4.ps1
+```
 
-Smart Saving: When you remove an app, it immediately updates the saved_apps.json file, so the app is gone for good.
+1. Check the apps you want pinned to the taskbar (items not found on the current machine are marked `[MISSING]`).
+2. Click **Add .EXE...** to add a desktop executable, or **Add Store App...** to search and add any installed Store/MSIX/Start Menu app.
+3. Use **Move Up** / **Move Down** to arrange the icon order, or **Remove** to delete custom apps.
+4. Optionally check **Append to existing taskbar pins** if you do not want to replace existing pins.
+5. Click **APPLY LAYOUT (Restarts Explorer)**.
+
+### CLI / Silent Deployment
+
+Configure your desired layout once in the GUI (which saves `saved_apps.json`), then deploy it silently on other machines:
+
+```powershell
+# Apply saved layout and restart Explorer
+.\TaskbarManager_v4.ps1 -Apply
+
+# Apply a shared config file in Append mode without restarting Explorer (e.g., logon script)
+.\TaskbarManager_v4.ps1 -Apply -ConfigPath "\\server\share\taskbar.json" -Placement Append -NoRestart
+
+# Restore the most recent LayoutModification.xml backup
+.\TaskbarManager_v4.ps1 -Restore
+
+# Restore a specific backup file
+.\TaskbarManager_v4.ps1 -Restore -BackupFile "$env:APPDATA\TaskbarManagerShortcuts\Backups\LayoutModification_20261209_210000.xml"
+
+# List all installed Start/Store apps and their AppUserModelIDs
+.\TaskbarManager_v4.ps1 -ListStartApps
+```
+
+## Configuration Format (`saved_apps.json`)
+
+The script saves its configuration alongside the script in `saved_apps.json`:
+
+```json
+{
+  "Version": 4,
+  "CustomApps": [
+    {
+      "Name": "VS Code",
+      "Type": "Desktop",
+      "Path": "C:\\Users\\user\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+      "AppId": null
+    },
+    {
+      "Name": "Calculator",
+      "Type": "UWA",
+      "Path": null,
+      "AppId": "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+    }
+  ],
+  "Order": [
+    "File Explorer",
+    "Google Chrome",
+    "VS Code",
+    "Windows Terminal",
+    "Calculator"
+  ],
+  "Checked": [
+    "File Explorer",
+    "Google Chrome",
+    "VS Code",
+    "Windows Terminal",
+    "Calculator"
+  ]
+}
+```
+
+> Legacy v3 `saved_apps.json` files (flat arrays of `{ Name, Path }`) are automatically imported.
+
+## File Locations
+
+- **Shortcuts**: `%APPDATA%\TaskbarManagerShortcuts\Links\`
+- **Backups**: `%APPDATA%\TaskbarManagerShortcuts\Backups\`
+- **Windows Layout File**: `%LOCALAPPDATA%\Microsoft\Windows\Shell\LayoutModification.xml`
+
+## Notes
+
+- Applying or restoring a layout clears the per-user taskbar cache (`Taskband` and taskbar entries under `CloudStore`) and restarts `explorer.exe` so Windows reloads `LayoutModification.xml`.
+- If you run the script in a managed enterprise environment where Start/Taskbar layout is enforced by MDM/GPO policy, policy settings may override local `LayoutModification.xml` changes.
